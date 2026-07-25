@@ -14,7 +14,11 @@ DB_NAME = os.getenv("DB_NAME", "cbs_tracker")
 
 DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+connect_args = {}
+if os.getenv("DB_USE_SSL", "false").lower() == "true":
+    connect_args["ssl"] = {"ssl": {}}
+
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=connect_args)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
