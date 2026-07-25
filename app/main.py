@@ -12,10 +12,7 @@ app = FastAPI(
 # Allow the React frontend to call this API. Restrict allow_origins in production.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-    "http://localhost:5173",
-    "https://your-domain.com",
-    "https://review-remind-recorders-prozac.trycloudflare.com/"],
+    allow_origins=["https://cbs-tracker-frontend.vercel.app"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
