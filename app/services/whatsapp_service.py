@@ -95,8 +95,12 @@ class WhatsAppService:
         self.db.commit()
         return log_entry
 
+    def _broadcast(self, ticket, recipients: list[str], event_type: str, message: str):
+        for phone in recipients:
+            self.send_text_message(phone, message, ticket.id, event_type)
+
     def notify_ticket_created(self, ticket, recipients: list[str]):
-        message = (
+        self._broadcast(ticket, recipients, "CREATED", (
             f"*New {ticket.category} Added*\n"
             f"ID: {ticket.ticket_code}\n"
             f"Title: {ticket.title}\n"
@@ -104,38 +108,30 @@ class WhatsAppService:
             f"Added by: {ticket.added_by.full_name if ticket.added_by else '-'}\n"
             f"Date: {ticket.added_at.strftime('%d-%b-%Y %I:%M %p')}\n"
             f"Please check the tracker for full details."
-        )
-        for phone in recipients:
-            self.send_text_message(phone, message, ticket.id, "CREATED")
+        ))
 
     def notify_status_changed(self, ticket, recipients: list[str]):
-        message = (
+        self._broadcast(ticket, recipients, "STATUS_CHANGED", (
             f"*Status Updated*\n"
             f"ID: {ticket.ticket_code}\n"
             f"Title: {ticket.title}\n"
             f"New status: {ticket.status}\n"
-        )
-        for phone in recipients:
-            self.send_text_message(phone, message, ticket.id, "STATUS_CHANGED")
+        ))
 
     def notify_developer_assigned(self, ticket, recipients: list[str]):
-        message = (
+        self._broadcast(ticket, recipients, "DEVELOPER_ASSIGNED", (
             f"*Developer Assigned*\n"
             f"ID: {ticket.ticket_code}\n"
             f"Title: {ticket.title}\n"
             f"Developer: {ticket.assigned_developer.full_name if ticket.assigned_developer else '-'}\n"
             f"Estimated resolution: {ticket.estimated_days} day(s)\n"
             f"Expected delivery: {ticket.expected_delivery_date}\n"
-        )
-        for phone in recipients:
-            self.send_text_message(phone, message, ticket.id, "DEVELOPER_ASSIGNED")
+        ))
 
     def notify_overdue(self, ticket, recipients: list[str]):
-        message = (
+        self._broadcast(ticket, recipients, "OVERDUE_ALERT", (
             f"*Overdue Alert*\n"
             f"ID: {ticket.ticket_code} — {ticket.title}\n"
             f"Expected delivery date ({ticket.expected_delivery_date}) has passed "
             f"and status is still '{ticket.status}'. Please provide an update."
-        )
-        for phone in recipients:
-            self.send_text_message(phone, message, ticket.id, "OVERDUE_ALERT")
+        ))
