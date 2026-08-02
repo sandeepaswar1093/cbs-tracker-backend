@@ -1,19 +1,24 @@
 from datetime import datetime, date
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from typing_extensions import Literal
+
+CategoryLiteral = Literal["Bug", "New Requirement", "Enhancement"]
+PriorityLiteral = Literal["Low", "Medium", "High", "Critical"]
+StatusLiteral = Literal["Unsolved", "In Progress", "Solved", "On Hold"]
 
 
 class TicketCreate(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=255)
     description: Optional[str] = None
-    category: str          # "Bug" | "New Requirement" | "Enhancement"
-    priority: str = "Medium"
+    category: CategoryLiteral
+    priority: PriorityLiteral = "Medium"
 
 
 class TicketUpdate(BaseModel):
-    status: Optional[str] = None
+    status: Optional[StatusLiteral] = None
     assigned_developer_id: Optional[int] = None
-    estimated_days: Optional[int] = None
+    estimated_days: Optional[int] = Field(default=None, ge=0, le=3650)
     remarks: Optional[str] = None
 
 

@@ -70,11 +70,15 @@ API docs (interactive): http://localhost:8000/docs
 | POST | `/api/tickets/check-overdue` | Run on a schedule to alert on overdue tickets |
 | GET | `/api/dashboard/summary` | Counts for the dashboard stat cards |
 
+## Authentication
+All endpoints except `POST /api/auth/login` and `GET /api/health` require a
+valid JWT in the `Authorization: Bearer <token>` header. Roles are enforced:
+creating tickets requires a CBS role; updating tickets requires a vendor role.
+The acting user is taken from the token — never from request parameters.
+Set a strong `JWT_SECRET` (see `.env.example`); the app refuses to start
+without one.
+
 ## Suggested next steps for production
 - Put the overdue check on a daily cron job or APScheduler task.
-- Restrict `allow_origins` in `main.py` to your actual frontend domain.
-- Move `added_by_user_id` / `updated_by_user_id` from query params into the
-  JWT token once the frontend sends the Authorization header (currently
-  simplified for a first working version).
 - Host the API (e.g. a small VPS or cloud VM) and MySQL, and point the
   React frontend's API base URL to it.
