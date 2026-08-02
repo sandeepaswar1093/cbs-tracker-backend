@@ -8,6 +8,7 @@ from app.database import get_db
 from app.models.models import Ticket, User, NotificationLog
 from app.schemas.schemas import TicketCreate, TicketUpdate, TicketOut
 from app.services.whatsapp_service import WhatsAppService
+from app.security import get_current_user, require_roles, CBS_ROLES, VENDOR_ROLES
 
 router = APIRouter()
 
@@ -38,6 +39,7 @@ def _active_cbs_numbers(db: Session) -> List[str]:
 def list_tickets(
     view: str = Query("all", description="all | recent | prev2 | solved | unsolved | progress"),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Powers all the dropdown filter views from a single endpoint:
@@ -70,8 +72,8 @@ def list_tickets(
 @router.post("", response_model=TicketOut)
 def create_ticket(
     payload: TicketCreate,
-    added_by_user_id: int,  # in production, take this from the auth token instead
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(*CBS_ROLES)),
 ):
     ticket = Ticket(
         ticket_code=_next_ticket_code(db),
@@ -79,7 +81,7 @@ def create_ticket(
         description=payload.description,
         category=payload.category,
         priority=payload.priority,
-        added_by_user_id=added_by_user_id,
+        added_by_user_id=current_user.id,
     )
     db.add(ticket)
     db.commit()
@@ -96,8 +98,8 @@ def create_ticket(
 def update_ticket(
     ticket_id: int,
     payload: TicketUpdate,
-    updated_by_user_id: int,  # from auth token in production
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(*VENDOR_ROLES)),
 ):
     ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
     if not ticket:
@@ -137,7 +139,11 @@ def update_ticket(
 
 
 @router.get("/{ticket_id}", response_model=TicketOut)
-def get_ticket(ticket_id: int, db: Session = Depends(get_db)):
+def get_ticket(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
     if not ticket:
         raise HTTPException(404, "Ticket not found")
@@ -145,7 +151,10 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/check-overdue")
-def check_overdue_and_alert(db: Session = Depends(get_db)):
+def check_overdue_and_alert(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(*VENDOR_ROLES, *CBS_ROLES)),
+):
     """
     Run this on a schedule (e.g. daily cron / APScheduler job) to flag
     tickets past their expected delivery date and alert the vendor team.
