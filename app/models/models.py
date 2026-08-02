@@ -7,27 +7,34 @@ from sqlalchemy.orm import relationship
 from app.database import Base
 
 
-class RoleEnum(str, enum.Enum):
+class ValueEnum(str, enum.Enum):
+    """String enum that renders as its value (e.g. "Solved") when formatted."""
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class RoleEnum(ValueEnum):
     CBS_ADMIN = "CBS_ADMIN"
     CBS_USER = "CBS_USER"
     VENDOR_ADMIN = "VENDOR_ADMIN"
     VENDOR_DEVELOPER = "VENDOR_DEVELOPER"
 
 
-class CategoryEnum(str, enum.Enum):
+class CategoryEnum(ValueEnum):
     BUG = "Bug"
     NEW_REQUIREMENT = "New Requirement"
     ENHANCEMENT = "Enhancement"
 
 
-class PriorityEnum(str, enum.Enum):
+class PriorityEnum(ValueEnum):
     LOW = "Low"
     MEDIUM = "Medium"
     HIGH = "High"
     CRITICAL = "Critical"
 
 
-class StatusEnum(str, enum.Enum):
+class StatusEnum(ValueEnum):
     UNSOLVED = "Unsolved"
     IN_PROGRESS = "In Progress"
     SOLVED = "Solved"
