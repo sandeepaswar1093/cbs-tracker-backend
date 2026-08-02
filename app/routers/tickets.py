@@ -1,7 +1,9 @@
+import logging
 from datetime import datetime, timedelta, date
 from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -9,7 +11,24 @@ from app.models.models import Ticket, User, NotificationLog
 from app.schemas.schemas import TicketCreate, TicketUpdate, TicketOut
 from app.services.whatsapp_service import WhatsAppService
 
+logger = logging.getLogger("tickets")
+
 router = APIRouter()
+
+
+def _safe_notify(action: str, notify) -> None:
+    """Dispatch a best-effort WhatsApp notification.
+
+    Notifications are a side effect of the ticket write, which has already been
+    committed by the time we get here. A failure to notify must therefore never
+    turn a successful ticket operation into a 5xx for the client — but it must
+    not be swallowed silently either, so it is logged for follow-up (delivery
+    failures are additionally recorded in the notification_log table).
+    """
+    try:
+        notify()
+    except Exception:  # noqa: BLE001 - best-effort side effect, never fatal
+        logger.exception("Failed to dispatch WhatsApp notification (%s)", action)
 
 
 def _next_ticket_code(db: Session) -> str:
@@ -82,12 +101,20 @@ def create_ticket(
         added_by_user_id=added_by_user_id,
     )
     db.add(ticket)
-    db.commit()
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to create ticket")
+        raise HTTPException(500, "Could not create ticket")
     db.refresh(ticket)
 
-    # Notify vendor team on WhatsApp
+    # Notify vendor team on WhatsApp (best effort — must not fail the request)
     whatsapp = WhatsAppService(db)
-    whatsapp.notify_ticket_created(ticket, _active_vendor_numbers(db))
+    _safe_notify(
+        "ticket_created",
+        lambda: whatsapp.notify_ticket_created(ticket, _active_vendor_numbers(db)),
+    )
 
     return ticket
 
@@ -124,14 +151,27 @@ def update_ticket(
     if payload.remarks is not None:
         ticket.remarks = payload.remarks
 
-    db.commit()
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Failed to update ticket %s", ticket_id)
+        raise HTTPException(500, "Could not update ticket")
     db.refresh(ticket)
 
     whatsapp = WhatsAppService(db)
     if developer_changed:
-        whatsapp.notify_developer_assigned(ticket, _active_cbs_numbers(db))
+        _safe_notify(
+            "developer_assigned",
+            lambda: whatsapp.notify_developer_assigned(ticket, _active_cbs_numbers(db)),
+        )
     if status_changed:
-        whatsapp.notify_status_changed(ticket, _active_cbs_numbers(db) + _active_vendor_numbers(db))
+        _safe_notify(
+            "status_changed",
+            lambda: whatsapp.notify_status_changed(
+                ticket, _active_cbs_numbers(db) + _active_vendor_numbers(db)
+            ),
+        )
 
     return ticket
 
@@ -157,7 +197,11 @@ def check_overdue_and_alert(db: Session = Depends(get_db)):
     ).all()
 
     whatsapp = WhatsAppService(db)
+    vendor_numbers = _active_vendor_numbers(db)
     for ticket in overdue:
-        whatsapp.notify_overdue(ticket, _active_vendor_numbers(db))
+        _safe_notify(
+            f"overdue:{ticket.ticket_code}",
+            lambda t=ticket: whatsapp.notify_overdue(t, vendor_numbers),
+        )
 
     return {"overdue_count": len(overdue)}
