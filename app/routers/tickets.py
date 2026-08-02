@@ -1,37 +1,37 @@
 from datetime import datetime, timedelta, date
-from typing import Optional, List
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.models import Ticket, User, NotificationLog
+from app.models.models import StatusEnum, Ticket
+from app.repositories import (
+    CBS_ROLES,
+    VENDOR_ROLES,
+    active_phone_numbers,
+    get_ticket_or_404,
+    overdue_tickets_query,
+)
 from app.schemas.schemas import TicketCreate, TicketUpdate, TicketOut
 from app.services.whatsapp_service import WhatsAppService
 
 router = APIRouter()
+
+VIEW_FILTERS = {
+    "recent": lambda q, now: q.filter(Ticket.added_at >= now - timedelta(hours=24)),
+    "prev2": lambda q, now: q.filter(Ticket.added_at >= now - timedelta(days=2)),
+    "solved": lambda q, now: q.filter(Ticket.status == StatusEnum.SOLVED.value),
+    "unsolved": lambda q, now: q.filter(Ticket.status == StatusEnum.UNSOLVED.value),
+    "progress": lambda q, now: q.filter(Ticket.status == StatusEnum.IN_PROGRESS.value),
+    "all": lambda q, now: q,
+}
 
 
 def _next_ticket_code(db: Session) -> str:
     last = db.query(Ticket).order_by(Ticket.id.desc()).first()
     next_num = (last.id + 1) if last else 1
     return f"PZB-{next_num:04d}"
-
-
-def _active_vendor_numbers(db: Session) -> List[str]:
-    vendors = db.query(User).filter(
-        User.role.in_(["VENDOR_ADMIN", "VENDOR_DEVELOPER"]),
-        User.is_active == True,  # noqa: E712
-    ).all()
-    return [v.phone_number for v in vendors]
-
-
-def _active_cbs_numbers(db: Session) -> List[str]:
-    cbs = db.query(User).filter(
-        User.role.in_(["CBS_ADMIN", "CBS_USER"]),
-        User.is_active == True,  # noqa: E712
-    ).all()
-    return [u.phone_number for u in cbs]
 
 
 @router.get("", response_model=List[TicketOut])
@@ -48,22 +48,11 @@ def list_tickets(
     ?view=unsolved -> status = Unsolved
     ?view=progress -> status = In Progress
     """
-    q = db.query(Ticket)
-    now = datetime.utcnow()
-
-    if view == "recent":
-        q = q.filter(Ticket.added_at >= now - timedelta(hours=24))
-    elif view == "prev2":
-        q = q.filter(Ticket.added_at >= now - timedelta(days=2))
-    elif view == "solved":
-        q = q.filter(Ticket.status == "Solved")
-    elif view == "unsolved":
-        q = q.filter(Ticket.status == "Unsolved")
-    elif view == "progress":
-        q = q.filter(Ticket.status == "In Progress")
-    elif view != "all":
+    apply_filter = VIEW_FILTERS.get(view)
+    if apply_filter is None:
         raise HTTPException(400, f"Unknown view '{view}'")
 
+    q = apply_filter(db.query(Ticket), datetime.utcnow())
     return q.order_by(Ticket.added_at.desc()).all()
 
 
@@ -87,7 +76,7 @@ def create_ticket(
 
     # Notify vendor team on WhatsApp
     whatsapp = WhatsAppService(db)
-    whatsapp.notify_ticket_created(ticket, _active_vendor_numbers(db))
+    whatsapp.notify_ticket_created(ticket, active_phone_numbers(db, VENDOR_ROLES))
 
     return ticket
 
@@ -99,9 +88,7 @@ def update_ticket(
     updated_by_user_id: int,  # from auth token in production
     db: Session = Depends(get_db),
 ):
-    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
-    if not ticket:
-        raise HTTPException(404, "Ticket not found")
+    ticket = get_ticket_or_404(db, ticket_id)
 
     status_changed = payload.status and payload.status != ticket.status
     developer_changed = (
@@ -111,7 +98,7 @@ def update_ticket(
 
     if payload.status is not None:
         ticket.status = payload.status
-        if payload.status == "Solved":
+        if payload.status == StatusEnum.SOLVED.value:
             ticket.resolved_at = datetime.utcnow()
 
     if payload.assigned_developer_id is not None:
@@ -129,19 +116,19 @@ def update_ticket(
 
     whatsapp = WhatsAppService(db)
     if developer_changed:
-        whatsapp.notify_developer_assigned(ticket, _active_cbs_numbers(db))
+        whatsapp.notify_developer_assigned(ticket, active_phone_numbers(db, CBS_ROLES))
     if status_changed:
-        whatsapp.notify_status_changed(ticket, _active_cbs_numbers(db) + _active_vendor_numbers(db))
+        whatsapp.notify_status_changed(
+            ticket,
+            active_phone_numbers(db, CBS_ROLES) + active_phone_numbers(db, VENDOR_ROLES),
+        )
 
     return ticket
 
 
 @router.get("/{ticket_id}", response_model=TicketOut)
 def get_ticket(ticket_id: int, db: Session = Depends(get_db)):
-    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
-    if not ticket:
-        raise HTTPException(404, "Ticket not found")
-    return ticket
+    return get_ticket_or_404(db, ticket_id)
 
 
 @router.post("/check-overdue")
@@ -150,14 +137,11 @@ def check_overdue_and_alert(db: Session = Depends(get_db)):
     Run this on a schedule (e.g. daily cron / APScheduler job) to flag
     tickets past their expected delivery date and alert the vendor team.
     """
-    today = date.today()
-    overdue = db.query(Ticket).filter(
-        Ticket.expected_delivery_date < today,
-        Ticket.status.in_(["Unsolved", "In Progress"]),
-    ).all()
+    overdue = overdue_tickets_query(db).all()
 
     whatsapp = WhatsAppService(db)
+    recipients = active_phone_numbers(db, VENDOR_ROLES)
     for ticket in overdue:
-        whatsapp.notify_overdue(ticket, _active_vendor_numbers(db))
+        whatsapp.notify_overdue(ticket, recipients)
 
     return {"overdue_count": len(overdue)}

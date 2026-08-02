@@ -1,10 +1,10 @@
-from datetime import date
 from typing import List
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.models import Ticket, User
+from app.models.models import RoleEnum, StatusEnum, Ticket
+from app.repositories import active_users_by_roles, overdue_tickets_query
 from app.schemas.schemas import DeveloperOut
 
 router = APIRouter()
@@ -13,27 +13,18 @@ router = APIRouter()
 @router.get("/developers", response_model=List[DeveloperOut])
 def list_vendor_developers(db: Session = Depends(get_db)):
     """Vendor developers available to assign a ticket to (used by the frontend's assignment dropdown)."""
-    return db.query(User).filter(
-        User.role == "VENDOR_DEVELOPER",
-        User.is_active == True,  # noqa: E712
-    ).all()
+    return active_users_by_roles(db, [RoleEnum.VENDOR_DEVELOPER.value])
 
 
 @router.get("/summary")
 def summary(db: Session = Depends(get_db)):
-    total = db.query(Ticket).count()
-    unsolved = db.query(Ticket).filter(Ticket.status == "Unsolved").count()
-    in_progress = db.query(Ticket).filter(Ticket.status == "In Progress").count()
-    solved = db.query(Ticket).filter(Ticket.status == "Solved").count()
-    overdue = db.query(Ticket).filter(
-        Ticket.expected_delivery_date < date.today(),
-        Ticket.status.in_(["Unsolved", "In Progress"]),
-    ).count()
+    def count_with_status(status: StatusEnum) -> int:
+        return db.query(Ticket).filter(Ticket.status == status.value).count()
 
     return {
-        "total": total,
-        "unsolved": unsolved,
-        "in_progress": in_progress,
-        "solved": solved,
-        "overdue": overdue,
+        "total": db.query(Ticket).count(),
+        "unsolved": count_with_status(StatusEnum.UNSOLVED),
+        "in_progress": count_with_status(StatusEnum.IN_PROGRESS),
+        "solved": count_with_status(StatusEnum.SOLVED),
+        "overdue": overdue_tickets_query(db).count(),
     }

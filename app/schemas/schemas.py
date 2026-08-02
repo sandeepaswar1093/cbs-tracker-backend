@@ -1,6 +1,12 @@
 from datetime import datetime, date
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+
+class ORMModel(BaseModel):
+    """Base for schemas returned straight from SQLAlchemy objects."""
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class TicketCreate(BaseModel):
@@ -17,7 +23,7 @@ class TicketUpdate(BaseModel):
     remarks: Optional[str] = None
 
 
-class TicketOut(BaseModel):
+class TicketOut(ORMModel):
     id: int
     ticket_code: str
     title: str
@@ -36,17 +42,11 @@ class TicketOut(BaseModel):
     assigned_developer_name: Optional[str] = None
     assigned_developer_phone: Optional[str] = None
 
-    class Config:
-        from_attributes = True
 
-
-class DeveloperOut(BaseModel):
+class DeveloperOut(ORMModel):
     id: int
     full_name: str
     phone_number: str
-
-    class Config:
-        from_attributes = True
 
 
 class LoginRequest(BaseModel):

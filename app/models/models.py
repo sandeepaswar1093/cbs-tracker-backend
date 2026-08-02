@@ -7,6 +7,14 @@ from sqlalchemy.orm import relationship
 from app.database import Base
 
 
+def enum_column(enum_class, **kwargs):
+    """Enum column that stores the enum's string values rather than its member names."""
+    return Column(
+        Enum(enum_class, values_callable=lambda x: [e.value for e in x]),
+        **kwargs,
+    )
+
+
 class RoleEnum(str, enum.Enum):
     CBS_ADMIN = "CBS_ADMIN"
     CBS_USER = "CBS_USER"
@@ -42,7 +50,7 @@ class User(Base):
     phone_number = Column(String(20), nullable=False)
     email = Column(String(150), unique=True)
     password_hash = Column(String(255), nullable=False)
-    role = Column(Enum(RoleEnum, values_callable=lambda x: [e.value for e in x]), nullable=False)
+    role = enum_column(RoleEnum, nullable=False)
     is_active = Column(Boolean, default=True)
     created_at = Column(TIMESTAMP, server_default=func.now())
 
@@ -54,9 +62,9 @@ class Ticket(Base):
     ticket_code = Column(String(20), unique=True, nullable=False)
     title = Column(String(255), nullable=False)
     description = Column(Text)
-    category = Column(Enum(CategoryEnum, values_callable=lambda x: [e.value for e in x]), nullable=False)
-    priority = Column(Enum(PriorityEnum, values_callable=lambda x: [e.value for e in x]), default=PriorityEnum.MEDIUM, nullable=False)
-    status = Column(Enum(StatusEnum, values_callable=lambda x: [e.value for e in x]), default=StatusEnum.UNSOLVED, nullable=False)
+    category = enum_column(CategoryEnum, nullable=False)
+    priority = enum_column(PriorityEnum, default=PriorityEnum.MEDIUM, nullable=False)
+    status = enum_column(StatusEnum, default=StatusEnum.UNSOLVED, nullable=False)
 
     added_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     added_at = Column(DateTime, server_default=func.now())
