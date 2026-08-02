@@ -60,6 +60,15 @@ uvicorn app.main:app --reload
 ```
 API docs (interactive): http://localhost:8000/docs
 
+## 6. Run the tests
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+The suite runs against an in-memory SQLite database and a stubbed WhatsApp
+API, so no MySQL instance or Meta credentials are needed. Coverage is
+reported automatically (`pytest.ini`).
+
 ## Key endpoints
 | Method | Path | Purpose |
 |---|---|---|
