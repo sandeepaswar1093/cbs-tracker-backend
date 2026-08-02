@@ -85,12 +85,24 @@ class WhatsAppService:
             resp = requests.post(self.base_url, json=payload, headers=headers, timeout=10)
             resp.raise_for_status()
             data = resp.json()
-            log_entry.whatsapp_message_id = data.get("messages", [{}])[0].get("id")
+            messages = data.get("messages") or []
+            log_entry.whatsapp_message_id = messages[0].get("id") if messages else None
             log_entry.delivery_status = "SENT"
         except requests.RequestException as exc:
+            # Network error / non-2xx response from the WhatsApp API.
             log_entry.delivery_status = "FAILED"
             log_entry.error_message = str(exc)
             logger.error("WhatsApp send failed for %s: %s", to_phone, exc)
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            # 2xx response but an unexpected/malformed body (bad JSON, missing
+            # keys). Without this the log row would be left stuck on PENDING and
+            # the exception would bubble up and crash the request that triggered
+            # the notification — which this service explicitly must not do.
+            log_entry.delivery_status = "FAILED"
+            log_entry.error_message = f"Unexpected WhatsApp API response: {exc}"
+            logger.error(
+                "WhatsApp send to %s returned an unexpected response: %s", to_phone, exc
+            )
 
         self.db.commit()
         return log_entry
